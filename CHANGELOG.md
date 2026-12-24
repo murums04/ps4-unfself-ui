@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- New interface with a clearer file list, a progress line and one action bar.
+- New app icon.
+- Ctrl+O (Cmd+O on macOS) adds files.
+- Return or a double click opens the folder of a converted file.
+- The output folder is remembered.
+- Files are checked when they are added.
+- Smaller downloads: the packages contain only the files the app loads.
+- Updated Qt to 6.11.3.
+
 ## 0.1.3
 
 - Queue: adding files after a batch converts only new files; "Convert remaining" skips converted files.

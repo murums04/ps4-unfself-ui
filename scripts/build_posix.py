@@ -26,7 +26,6 @@ def main():
     environment.pop("PYTHONPATH", None)
     commands = [
         [sys.executable, "-m", "pytest", "-q", f"--basetemp={work / 'pytest'}"],
-        [sys.executable, "scripts/prepare_assets.py"],
         [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
          "--distpath", str(work / "dist"), "--workpath", str(work / "pyinstaller"), "packaging/posix.spec"],
     ]

@@ -1,6 +1,6 @@
 import sys
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
 
@@ -27,6 +27,9 @@ class WindowsTitleBarTheme(QObject):
 
 def install_native_theme():
     application = QApplication.instance()
+    if sys.platform == "darwin":
+        # macOS draws the title bar and keeps it light on a light system.
+        application.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     if sys.platform != "win32" or application.platformName() != "windows":
         return
     if not hasattr(application, "_native_title_theme"):

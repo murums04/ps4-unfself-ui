@@ -108,6 +108,8 @@ class UpdateChecker(QObject):
         request.setRawHeader(b"User-Agent", f"ps4-unfself-ui/{__version__}".encode("ascii"))
         request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
                              QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
+        # Qt's HTTP/2 code has had security flaws, and one request does not need it.
+        request.setAttribute(QNetworkRequest.Attribute.Http2AllowedAttribute, False)
         self.reply = self.manager.get(request)
         self.reply.setReadBufferSize(MAX_RESPONSE_BYTES + 1)
         self.reply.readyRead.connect(self.read_response)
@@ -139,7 +141,7 @@ class UpdateChecker(QObject):
         elif status in (403, 429):
             self.set_status("error", "GitHub rate limit. Retry later.")
         elif status != 200 or error != QNetworkReply.NetworkError.NoError:
-            self.set_status("error", "Cannot reach GitHub. Check your connection; retry.")
+            self.set_status("error", "Cannot reach GitHub. Check your connection.")
         else:
             try:
                 release = parse_release(json.loads(self.body), __version__)
@@ -150,5 +152,5 @@ class UpdateChecker(QObject):
                 if release:
                     self.set_status("available", f"Update available: {release.version}")
                 else:
-                    self.set_status("current", "Up to date (stable).")
+                    self.set_status("current", "Up to date.")
         self.body.clear()

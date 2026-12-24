@@ -10,8 +10,11 @@ from urllib.parse import quote
 def find_library_package(library):
     for path in (library, library.resolve()):
         found = subprocess.run(["dpkg-query", "-S", str(path)], capture_output=True, text=True)
-        if found.returncode == 0:
-            return found.stdout.split(": ", 1)[0].splitlines()[0]
+        # dpkg lists diversions of a path before the package that owns it.
+        owners = [line for line in found.stdout.splitlines()
+                  if not line.startswith(("diversion by ", "local diversion "))]
+        if found.returncode == 0 and owners:
+            return owners[0].split(": ", 1)[0]
     raise RuntimeError(f"No installed package owns bundled library {library}; add its license and provenance before release.")
 
 

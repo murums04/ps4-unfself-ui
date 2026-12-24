@@ -5,9 +5,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from PySide6.QtCore import QTimer, Qt
+from PySide6.QtNetwork import QNetworkRequest
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from unfself_ui import __version__
 from unfself_ui.updates import REPOSITORY_URL, UpdateChecker, parse_release
 
 
@@ -92,7 +94,9 @@ def application():
 
 @pytest.fixture
 def server():
-    response = {"status": 200, "body": json.dumps(release_data()).encode(), "delay": 0, "requests": 0}
+    # One major version above the app, so the served release always counts as an update.
+    update = release_data(f"{int(__version__.split('.')[0]) + 1}.0.0")
+    response = {"status": 200, "body": json.dumps(update).encode(), "delay": 0, "requests": 0}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -100,6 +104,8 @@ def server():
             time.sleep(response["delay"])
             try:
                 self.send_response(response["status"])
+                if "location" in response:
+                    self.send_header("Location", response["location"])
                 self.end_headers()
                 self.wfile.write(response["body"])
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -141,12 +147,13 @@ def test_http_results_are_reported_without_blocking(application, server, status,
                          ids=["invalid-json", "array", "missing-fields", "oversized"])
 def test_bad_responses_can_be_retried(application, server, body):
     endpoint, response = server
+    update = response["body"]
     response["body"] = body
     checker = UpdateChecker(endpoint=endpoint)
     checker.check()
     finish_check(application, checker)
     assert checker.state == "error"
-    response["body"] = json.dumps(release_data()).encode()
+    response["body"] = update
     checker.check()
     finish_check(application, checker)
     assert checker.state == "available"
@@ -205,3 +212,32 @@ def test_about_check_keeps_focus_without_opening_links(application, server, monk
         finish_check(application, checker)
         dialog.close()
         checker.deleteLater()
+
+
+def test_update_check_follows_no_redirect(application, server):
+    endpoint, response = server
+    response["status"] = 302
+    response["location"] = endpoint + "-elsewhere"
+    checker = UpdateChecker(endpoint=endpoint)
+    checker.check()
+    finish_check(application, checker)
+    assert checker.state == "error"
+    assert response["requests"] == 1
+    checker.deleteLater()
+
+
+def test_update_request_stays_on_http1(application, server, monkeypatch):
+    endpoint, _ = server
+    checker = UpdateChecker(endpoint=endpoint)
+    allowed = []
+    send_request = checker.manager.get
+
+    def record(request):
+        allowed.append(request.attribute(QNetworkRequest.Attribute.Http2AllowedAttribute))
+        return send_request(request)
+
+    monkeypatch.setattr(checker.manager, "get", record)
+    checker.check()
+    finish_check(application, checker)
+    assert allowed == [False]
+    checker.deleteLater()

@@ -6,8 +6,8 @@ The index-based, validated streaming implementation is maintained by murums.
 
 import errno
 import os
+import secrets
 import struct
-import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,11 +20,11 @@ MAX_OUTPUT_SIZE = 4 * 1024**3
 
 
 class ConversionError(Exception):
-    """The input cannot be converted safely."""
+    pass
 
 
 class ConversionCancelled(Exception):
-    """The user cancelled the current conversion."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def read_at(stream: BinaryIO, offset: int, size: int, file_size: int) -> bytes:
 def inspect_layout(stream: BinaryIO, file_size: int) -> Layout:
     header = read_at(stream, 0, 32, file_size)
     if header[:4] == b"\x7fELF":
-        raise ConversionError("File is already an ELF; no conversion needed.")
+        raise ConversionError("This file is already an ELF.")
     if header[:4] != SELF_MAGIC:
         raise ConversionError("Not a PS4 SELF. Choose a fake-signed file.")
     if header[6] != 1:
@@ -148,6 +148,17 @@ def inspect_layout(stream: BinaryIO, file_size: int) -> Layout:
     return Layout(headers, segments, output_size)
 
 
+def input_problem(source: Path) -> str:
+    try:
+        with Path(source).open("rb") as input_file:
+            inspect_layout(input_file, os.fstat(input_file.fileno()).st_size)
+    except ConversionError as error:
+        return str(error)
+    except OSError as error:
+        return f"File access failed: {error.strerror or error}"
+    return ""
+
+
 def copy_output(temporary: Path, destination: Path, cancel: Callable[[], bool]):
     output = destination.open("xb")
     try:
@@ -173,7 +184,7 @@ def publish_output(temporary: Path, source: Path, output_dir: Path,
         destination = output_dir / f"{source.stem}{suffix}.elf"
         try:
             if os.name == "nt":
-                # Windows rename fails if the target exists, including a concurrent creator.
+                # A Windows rename fails if the target exists.
                 os.rename(temporary, destination)
             else:
                 try:
@@ -186,6 +197,15 @@ def publish_output(temporary: Path, source: Path, output_dir: Path,
             return destination
         except FileExistsError:
             number += 1
+
+
+def create_temporary(output_dir: Path) -> BinaryIO:
+    while True:
+        try:
+            # tempfile would create a private file.
+            return (output_dir / f".unfself-{secrets.token_hex(8)}.tmp").open("x+b")
+        except FileExistsError:
+            continue
 
 
 def convert_file(
@@ -206,8 +226,7 @@ def convert_file(
                 raise ConversionCancelled()
             total = sum(segment.size for segment in layout.segments)
             completed = 0
-            with tempfile.NamedTemporaryFile(mode="w+b", prefix=".unfself-", suffix=".tmp",
-                                             dir=output_dir, delete=False) as output:
+            with create_temporary(output_dir) as output:
                 temporary = Path(output.name)
                 output.truncate(layout.output_size)
                 for segment in layout.segments:
@@ -244,7 +263,7 @@ def convert_file(
 
 
 def remove_temporary(temporary: Path, attempts: int = 5):
-    # Scanners often lock new files briefly; a leftover must not hide the actual result.
+    # Scanners lock new files for a moment.
     for attempt in range(attempts):
         try:
             temporary.unlink(missing_ok=True)

@@ -7,13 +7,13 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from package_release import ROOT, hash_file
+from package_release import ROOT, hash_file, hdiutil
 
 sys.path.insert(0, str(ROOT / "src"))
 from unfself_ui import __version__
 
 LINUX_DEPENDENCIES = (
-    "libc6 (>= 2.35), libstdc++6, libgcc-s1, libglib2.0-0, libgl1, libegl1, libopengl0, libssl3, ca-certificates, "
+    "libc6 (>= 2.35), libstdc++6, libgcc-s1, libglib2.0-0, libgl1, libegl1, libopengl0, ca-certificates, "
     "libdbus-1-3, libfontconfig1, libfreetype6, libx11-6, libx11-xcb1, libxext6, "
     "libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, "
     "libxcb-randr0, libxcb-render0, libxcb-render-util0, libxcb-shape0, libxcb-shm0, "
@@ -50,13 +50,20 @@ def stage_debian(payload, destination):
     shutil.copyfile(ROOT / "LICENSE", documentation / "copyright")
 
 
+def without_owner(member):
+    # A release does not name the build account.
+    member.uid = member.gid = 0
+    member.uname = member.gname = "root"
+    return member
+
+
 def package_linux(dist, output, workspace):
     payload = dist / "ps4-unfself-ui"
     copy_notices(payload)
     prefix = f"ps4-unfself-ui-{__version__}-linux-x64"
     portable = output / f"{prefix}-portable.tar.gz"
     with tarfile.open(portable, "w:gz") as archive:
-        archive.add(payload, arcname="ps4-unfself-ui")
+        archive.add(payload, arcname="ps4-unfself-ui", filter=without_owner)
     stage = workspace / "deb"
     stage_debian(payload, stage)
     installer = output / f"{prefix}.deb"
@@ -81,8 +88,8 @@ def package_macos(dist, output, workspace):
     shutil.copytree(application, image_root / application.name, symlinks=True)
     (image_root / "Applications").symlink_to("/Applications", target_is_directory=True)
     image = output / f"{prefix}.dmg"
-    subprocess.run(["hdiutil", "create", "-volname", "PS4 Unfself UI", "-srcfolder", str(image_root),
-                    "-ov", "-format", "UDZO", str(image)], check=True)
+    hdiutil("create", "-volname", "PS4 Unfself UI", "-srcfolder", str(image_root),
+            "-ov", "-format", "UDZO", str(image))
     return [portable, image], target
 
 

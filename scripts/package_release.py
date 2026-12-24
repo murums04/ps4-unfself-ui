@@ -3,6 +3,7 @@ import hashlib
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -11,22 +12,34 @@ sys.path.insert(0, str(ROOT / "src"))
 from unfself_ui import __version__
 
 SOURCE_DIRECTORIES = ("src", "tests", "scripts", "packaging", "assets", "licenses", ".github")
-SOURCE_FILES = ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", ".gitignore",
-                "pyproject.toml", "requirements-build.txt", "docs/images/app.png", "docs/images/logo.png",
-                "docs/release-notes.md", "docs/verification.md", "docs/building.md")
+SOURCE_FILES = ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "SECURITY.md", ".gitignore",
+                ".gitattributes", "pyproject.toml", "requirements-build.txt",
+                "docs/images/app.png", "docs/building.md")
 
 
 def source_files():
     paths = [ROOT / name for name in SOURCE_FILES]
     for name in SOURCE_DIRECTORIES:
         paths.extend(path for path in (ROOT / name).rglob("*")
-                     if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc")
+                     if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+                     and not path.parent.name.endswith(".egg-info"))
     return sorted(paths)
 
 
 def hash_file(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def hdiutil(*arguments):
+    # Hosted macOS runners sometimes report a busy resource for a moment.
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5)
+        result = subprocess.run(["hdiutil", *arguments])
+        if result.returncode == 0:
+            return
+    result.check_returncode()
 
 
 def main():

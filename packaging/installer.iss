@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.3"
+  #define AppVersion "0.2.0"
 #endif
 #ifndef PayloadDir
   #error PayloadDir must point to the built application directory
@@ -29,7 +29,6 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-SetupLogging=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -44,6 +43,10 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{group}\PS4 Unfself UI"; Filename: "{app}\PS4 Unfself UI.exe"
 Name: "{autodesktop}\PS4 Unfself UI"; Filename: "{app}\PS4 Unfself UI.exe"; Tasks: desktopicon
+
+[Registry]
+Root: HKCU; Subkey: "Software\murums"; Flags: dontcreatekey uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\murums\PS4 Unfself UI"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\PS4 Unfself UI.exe"; Description: "Open PS4 Unfself UI"; Flags: nowait postinstall skipifsilent

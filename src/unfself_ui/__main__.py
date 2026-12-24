@@ -15,7 +15,9 @@ def main():
     parser.add_argument("--convert", action="store_true", help="Convert without the UI")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--report", type=Path, help="New JSON report path (--convert)")
-    parser.add_argument("--check-ui", type=Path, help=argparse.SUPPRESS)
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check-ui", type=Path, help=argparse.SUPPRESS)
+    checks.add_argument("--check-updates", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.convert:
         if not args.files or args.output_dir is None:
@@ -39,6 +41,7 @@ def main():
             print(json.dumps(results, indent=2))
         return int(any(result["status"] == "failed" for result in results))
 
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
     from .window import MainWindow
     application = QApplication(sys.argv[:1])
@@ -48,14 +51,35 @@ def main():
     window = MainWindow()
     window.add_files(args.files)
     window.show()
+    if args.check_updates:
+        updates = window.update_checker
+        completed_requests = []
+        updates.manager.finished.connect(lambda reply: completed_requests.append(reply.url().toString()))
+
+        def record_updates():
+            try:
+                with args.check_updates.open("x", encoding="utf-8") as report:
+                    json.dump({"endpoint": updates.endpoint, "state": updates.state,
+                               "message": updates.message, "requests": completed_requests}, report)
+                application.exit(0 if updates.state in {"current", "available", "unpublished"} else 1)
+            except OSError:
+                application.exit(1)
+
+        def update_finished():
+            if updates.state not in {"idle", "checking"}:
+                QTimer.singleShot(0, record_updates)
+
+        updates.changed.connect(update_finished)
     if args.check_ui:
-        from PySide6.QtCore import QTimer
+        from PySide6.QtNetwork import QSslSocket
 
         def record_ui():
             try:
                 with args.check_ui.open("x", encoding="utf-8") as report:
                     json.dump({"visible": window.isVisible(), "width": window.width(),
-                               "height": window.height(), "platform": application.platformName()}, report)
+                               "height": window.height(), "platform": application.platformName(),
+                               "icon": not window.windowIcon().pixmap(32, 32).isNull(),
+                               "tls": QSslSocket.activeBackend() if QSslSocket.supportsSsl() else ""}, report)
                 application.exit(0)
             except OSError:
                 application.exit(1)

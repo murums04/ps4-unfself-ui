@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a problem with the app
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not attach game files, keys or other copyrighted content.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in the window title.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: download
+    attributes:
+      label: Download
+      options:
+        - Installer (Setup EXE, DMG or DEB)
+        - Portable (ZIP or tar.gz)
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, what you expected and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Text from Show details.
+      render: text

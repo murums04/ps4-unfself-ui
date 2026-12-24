@@ -1,4 +1,8 @@
+import os
 from pathlib import Path
+
+# Real windows need a display and depend on which of them the system gives the keyboard focus.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 def pytest_configure(config):

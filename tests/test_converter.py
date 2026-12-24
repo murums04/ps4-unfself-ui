@@ -1,11 +1,12 @@
 import os
+import stat
 import struct
 from pathlib import Path
 
 import pytest
 
 from tests.fixtures import fake_self, write_fixture
-from unfself_ui.converter import ConversionCancelled, ConversionError, convert_file
+from unfself_ui.converter import ConversionCancelled, ConversionError, convert_file, input_problem
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -43,6 +44,15 @@ def test_hardlinked_output_never_modifies_source(tmp_path):
     result = convert_file(source, tmp_path)
     assert result.read_bytes() == expected
     assert source.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX file modes")
+def test_output_gets_default_file_permissions(tmp_path):
+    source, _ = write_fixture(tmp_path)
+    reference = tmp_path / "reference.bin"
+    reference.write_bytes(b"")
+    result = convert_file(source, tmp_path)
+    assert stat.S_IMODE(result.stat().st_mode) == stat.S_IMODE(reference.stat().st_mode)
 
 
 @pytest.mark.parametrize("change, message", [
@@ -160,3 +170,16 @@ def test_locked_temporary_file_does_not_hide_the_result(tmp_path, monkeypatch):
     with pytest.raises(ConversionCancelled):
         convert_file(source, tmp_path, cancel=cancel_after_temporary_file)
     assert list(tmp_path.glob(".unfself-*"))
+
+
+def test_input_problem_names_the_reason_without_converting(tmp_path):
+    source, _ = write_fixture(tmp_path)
+    plain = tmp_path / "plain.bin"
+    plain.write_bytes(bytes(64))
+    elf = tmp_path / "finished.elf"
+    elf.write_bytes(b"\x7fELF" + bytes(60))
+    assert input_problem(source) == ""
+    assert input_problem(plain) == "Not a PS4 SELF. Choose a fake-signed file."
+    assert input_problem(elf) == "This file is already an ELF."
+    assert input_problem(tmp_path / "missing.self").startswith("File access failed: ")
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["finished.elf", "plain.bin", "sample.self"]

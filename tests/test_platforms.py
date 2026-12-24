@@ -1,13 +1,15 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import Qt
 
-from unfself_ui import converter
+from unfself_ui import converter, native_theme
 
 
 def test_posix_publication_preserves_existing_files(tmp_path, monkeypatch):
@@ -26,7 +28,7 @@ def test_posix_publication_preserves_existing_files(tmp_path, monkeypatch):
     assert not temporary.exists()
 
 
-def test_native_ui_smoke_check_runs_event_loop(tmp_path):
+def test_ui_smoke_check_runs_event_loop(tmp_path):
     report = tmp_path / "ui.json"
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
@@ -34,8 +36,25 @@ def test_native_ui_smoke_check_runs_event_loop(tmp_path):
                             env=environment, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     record = json.loads(report.read_text())
-    assert record["visible"] and record["width"] >= 860 and record["height"] >= 660
-    assert record["platform"]
+    assert record["visible"] and record["width"] >= 860 and record["height"] >= 500
+    assert record["platform"] and record["icon"] and record["tls"]
+
+
+def test_packages_keep_only_the_qt_files_the_app_loads():
+    from scripts.runtime_files import is_needed
+
+    assert is_needed("PySide6/Qt/plugins/platforms/libqxcb.so", "linux")
+    assert is_needed("PySide6/Qt/lib/libQt6Gui.so.6", "linux")
+    assert is_needed("PySide6\\plugins\\tls\\qschannelbackend.dll", "win32")
+    assert not is_needed("PySide6\\plugins\\tls\\qopensslbackend.dll", "win32")
+    assert not is_needed("PySide6\\opengl32sw.dll", "win32")
+    assert not is_needed("PySide6/Qt/plugins/tls/libqopensslbackend.dylib", "darwin")
+    assert is_needed("libcrypto.so.3", "linux")
+    assert not is_needed("libcrypto-3.dll", "win32")
+    assert not is_needed("libssl.3.dylib", "darwin")
+    assert is_needed("libcryptopp.dylib", "darwin")
+    assert not is_needed("PySide6/Qt/plugins/imageformats/libqjpeg.so", "linux")
+    assert not is_needed("PySide6/Qt/translations/qtbase_de.qm", "linux")
 
 
 def test_debian_payload_includes_launcher_icon_and_notices(tmp_path):
@@ -76,3 +95,63 @@ def test_linux_runtime_license_lookup_resolves_library_symlinks(monkeypatch, own
             find_library_package(library)
     else:
         assert find_library_package(library) == "libx11-xcb1:amd64"
+
+
+@pytest.mark.parametrize("owner_listed", [True, False])
+def test_linux_runtime_license_lookup_skips_diversions(monkeypatch, owner_listed):
+    from scripts.collect_linux_licenses import find_library_package
+
+    library = Path("/lib/x86_64-linux-gnu/libreadline.so.8")
+    resolved = Path("/usr/lib/x86_64-linux-gnu/libreadline.so.8.2")
+    monkeypatch.setattr(Path, "resolve", lambda self: resolved)
+    diversion = (f"diversion by libreadline8t64 from: {library}\n"
+                 f"diversion by libreadline8t64 to: {library}.usr-is-merged\n")
+
+    def query(command, **kwargs):
+        if command[2] == str(resolved):
+            return SimpleNamespace(returncode=0, stdout=f"libreadline8t64:amd64: {resolved}\n")
+        return SimpleNamespace(returncode=0,
+                               stdout=diversion + (f"libreadline8t64:amd64: {library}\n" if owner_listed else ""))
+
+    monkeypatch.setattr(subprocess, "run", query)
+    assert find_library_package(library) == "libreadline8t64:amd64"
+
+
+@pytest.mark.parametrize("platform, asked", [("darwin", [Qt.ColorScheme.Dark]), ("linux", [])])
+def test_only_macos_is_asked_for_a_dark_title_bar(monkeypatch, platform, asked):
+    requests = []
+    application = SimpleNamespace(styleHints=lambda: SimpleNamespace(setColorScheme=requests.append),
+                                  platformName=lambda: "offscreen")
+    monkeypatch.setattr(native_theme, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(native_theme, "QApplication", SimpleNamespace(instance=lambda: application))
+    native_theme.install_native_theme()
+    assert requests == asked
+
+
+def test_source_archive_holds_exactly_the_tracked_files():
+    from scripts.package_release import ROOT, source_files
+
+    if not (ROOT / ".git").exists() or not shutil.which("git"):
+        pytest.skip("Needs a Git checkout.")
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode()
+    assert {path.relative_to(ROOT).as_posix() for path in source_files()} == set(tracked.split("\0")) - {""}
+
+
+@pytest.mark.parametrize("failures", [0, 2, 3])
+def test_hdiutil_is_repeated_while_the_runner_is_busy(monkeypatch, failures):
+    from scripts.package_release import hdiutil
+
+    calls = []
+
+    def run(command):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, int(len(calls) <= failures))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("scripts.package_release.time.sleep", lambda seconds: None)
+    if failures == 3:
+        with pytest.raises(subprocess.CalledProcessError):
+            hdiutil("attach", "app.dmg")
+    else:
+        hdiutil("attach", "app.dmg")
+    assert calls == [["hdiutil", "attach", "app.dmg"]] * min(failures + 1, 3)

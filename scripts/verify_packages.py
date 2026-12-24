@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 from tests.fixtures import write_fixture
 from unfself_ui import __version__
+from verify_posix import verify_update_check
 
 APP_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{9C1623D7-1B18-4F87-A62C-F6A88C16B4B5}_is1"
 
@@ -68,7 +69,10 @@ def verify_executable(executable, workspace, tag):
                    env=environment, check=True, timeout=60)
     ui = json.loads(ui_report.read_text())
     assert ui["visible"] and ui["platform"] == "windows"
-    assert ui["width"] >= 860 and ui["height"] >= 660
+    assert ui["width"] >= 860 and ui["height"] >= 500
+    assert ui["icon"] and ui["tls"] == "schannel"
+    if tag == "portable":
+        verify_update_check(executable, folder, environment)
     print(f"{tag}: GUI and exact conversion verified without development PATH", flush=True)
 
 

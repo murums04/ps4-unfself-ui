@@ -1,5 +1,3 @@
-"""Synthetic binary fixtures, with independently specified expected ELF bytes."""
-
 import struct
 from pathlib import Path
 

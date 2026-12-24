@@ -22,8 +22,6 @@ if (-not (Test-Path -LiteralPath $PythonPath)) { throw 'Create .venv and install
 New-Item -ItemType Directory -Path $WorkDirectory -Force | Out-Null
 & $PythonPath -m pytest -q --basetemp (Join-Path $WorkDirectory 'pytest')
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
-& $PythonPath scripts/prepare_assets.py
-if ($LASTEXITCODE -ne 0) { throw 'Asset preparation failed.' }
 $originalBuildPath = $env:PATH
 $originalCachePath = $env:PYINSTALLER_CONFIG_DIR
 try {
